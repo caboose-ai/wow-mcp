@@ -1,5 +1,10 @@
 # wow-mcp
 
+<!-- badges:start -->
+[![version](https://img.shields.io/github/v/tag/caboose-ai/wow-mcp?sort=semver&label=version)](https://github.com/caboose-ai/wow-mcp/tags)
+[![license](https://img.shields.io/github/license/caboose-ai/wow-mcp)](https://github.com/caboose-ai/wow-mcp/blob/main/LICENSE)
+<!-- badges:end -->
+
 An MCP server for the files a World of Warcraft install leaves on disk: the
 addons under `Interface/AddOns`, the `WTF` configuration tree (`Config.wtf`
 CVars, per-character `config-cache.wtf` and `AddOns.txt`) and the Lua

@@ -74,6 +74,13 @@ func SplitLines(b []byte) []string {
 	return lines
 }
 
+// Seams for tests: the two steps of WriteFileSafely that cannot be made to
+// fail reliably on a real file system.
+var (
+	createTemp = os.CreateTemp
+	renameFile = os.Rename
+)
+
 // WriteFileSafely replaces path with data. When the file already exists its
 // previous content is first copied to a sibling backup named
 // "<file>.<UTC timestamp>.wow-mcp.bak", and the backup path is returned.
@@ -103,7 +110,7 @@ func WriteFileSafely(path string, data []byte) (backup string, err error) {
 		return "", statErr
 	}
 
-	tmp, err := os.CreateTemp(dir, ".wow-mcp-*.tmp")
+	tmp, err := createTemp(dir, ".wow-mcp-*.tmp")
 	if err != nil {
 		return backup, err
 	}
@@ -121,7 +128,7 @@ func WriteFileSafely(path string, data []byte) (backup string, err error) {
 		_ = os.Remove(tmpName)
 		return backup, err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := renameFile(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
 		return backup, err
 	}

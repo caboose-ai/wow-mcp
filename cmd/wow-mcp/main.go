@@ -10,8 +10,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -31,7 +33,17 @@ func envBool(name string) bool {
 }
 
 func main() {
-	fs := flag.NewFlagSet("wow-mcp", flag.ExitOnError)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := cli(ctx, os.Args[1:], os.Stdout, os.Stderr, &mcp.StdioTransport{})
+	stop()
+	os.Exit(code)
+}
+
+// cli is main with its inputs and outputs passed in, so tests can drive it.
+// It returns the process exit code. transport is what "serve" talks on.
+func cli(ctx context.Context, args []string, stdout, stderr io.Writer, transport mcp.Transport) int {
+	fs := flag.NewFlagSet("wow-mcp", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	root := fs.String("root", os.Getenv("WOW_ROOT"), "WoW install root (the folder that contains _retail_, _classic_, _forever_...); default $WOW_ROOT or auto-detect")
 	flavor := fs.String("flavor", os.Getenv("WOW_DEFAULT_FLAVOR"), "flavor used when a call does not name one: retail, classic, classic_era, forever... ; default $WOW_DEFAULT_FLAVOR, else retail")
 	readOnly := fs.Bool("read-only", envBool("WOW_MCP_READ_ONLY"), "disable every tool that writes")
@@ -41,42 +53,47 @@ func main() {
 		fmt.Fprintf(fs.Output(), "usage: wow-mcp [flags] [serve|inspect|version]\n\n  serve    run the MCP server on stdio (default)\n  inspect  print the detected install, characters and addons as JSON\n  version  print the version\n\nflags:\n")
 		fs.PrintDefaults()
 	}
-	_ = fs.Parse(os.Args[1:])
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 	cmd := "serve"
 	if fs.NArg() > 0 {
 		cmd = fs.Arg(0)
 	}
-	log.SetFlags(0)
-	log.SetOutput(os.Stderr)
+	logger := log.New(stderr, "", 0)
 
 	switch cmd {
 	case "version":
-		fmt.Println("wow-mcp", version)
+		fmt.Fprintln(stdout, "wow-mcp", version)
 	case "inspect":
-		if err := inspect(*root, *flavor); err != nil {
-			log.Fatalf("wow-mcp: %v", err)
+		if err := inspect(*root, *flavor, stdout); err != nil {
+			logger.Printf("wow-mcp: %v", err)
+			return 1
 		}
 	case "serve":
 		opts := server.Options{Root: *root, DefaultFlavor: *flavor, ReadOnly: *readOnly, AllowRunning: *allowRunning, MaxOutputBytes: *maxOut, Version: version}
 		srv := server.New(opts)
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-		defer stop()
 		if inst, err := wow.Detect(*root); err == nil {
-			log.Printf("wow-mcp %s: serving %s (%d flavors) on stdio", version, inst.Root, len(inst.Flavors))
+			logger.Printf("wow-mcp %s: serving %s (%d flavors) on stdio", version, inst.Root, len(inst.Flavors))
 		} else {
-			log.Printf("wow-mcp %s: no install detected yet (%v); tools will report the error", version, err)
+			logger.Printf("wow-mcp %s: no install detected yet (%v); tools will report the error", version, err)
 		}
-		if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil {
-			log.Fatalf("wow-mcp: %v", err)
+		if err := srv.Run(ctx, transport); err != nil {
+			logger.Printf("wow-mcp: %v", err)
+			return 1
 		}
 	default:
 		fs.Usage()
-		os.Exit(2)
+		return 2
 	}
+	return 0
 }
 
 // inspect prints what the tools would see, for checking a setup by hand.
-func inspect(root, flavor string) error {
+func inspect(root, flavor string, out io.Writer) error {
 	inst, err := wow.Detect(root)
 	if err != nil {
 		return err
@@ -105,7 +122,7 @@ func inspect(root, flavor string) error {
 		}
 		report.Flavors = append(report.Flavors, fr)
 	}
-	enc := json.NewEncoder(os.Stdout)
+	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(report)
 }

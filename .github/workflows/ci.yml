@@ -1,0 +1,8 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  ci:
+    uses: caboose-ai/.github/.github/workflows/go-ci.yml@main
